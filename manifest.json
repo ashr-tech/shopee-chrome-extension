@@ -1,0 +1,97 @@
+{
+  "manifest_version": 3,
+  "name": "Store & Keyword Analytics for Shopee",
+  "short_name": "Shopee Analytics",
+  "version": "1.0.0",
+  "description": "Analyze the Shopee search, category, shop or product you have open: market size, sales, prices, keywords, competitors, reviews and history.",
+  "minimum_chrome_version": "116",
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  },
+  "action": {
+    "default_title": "Open Shopee analytics",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png"
+    }
+  },
+  "side_panel": {
+    "default_path": "src/sidepanel/index.html"
+  },
+  "background": {
+    "service_worker": "src/background/service-worker.js",
+    "type": "module"
+  },
+  "permissions": ["sidePanel", "storage", "scripting", "unlimitedStorage"],
+  "host_permissions": [
+    "https://shopee.co.id/*",
+    "https://shopee.sg/*",
+    "https://shopee.com.my/*",
+    "https://shopee.ph/*",
+    "https://shopee.co.th/*",
+    "https://shopee.vn/*",
+    "https://shopee.tw/*",
+    "https://shopee.com.br/*",
+    "https://shopee.com.mx/*",
+    "https://shopee.com.co/*",
+    "https://shopee.cl/*"
+  ],
+  "content_scripts": [
+    {
+      "matches": [
+        "https://shopee.co.id/*",
+        "https://shopee.sg/*",
+        "https://shopee.com.my/*",
+        "https://shopee.ph/*",
+        "https://shopee.co.th/*",
+        "https://shopee.vn/*",
+        "https://shopee.tw/*",
+        "https://shopee.com.br/*",
+        "https://shopee.com.mx/*",
+        "https://shopee.com.co/*",
+        "https://shopee.cl/*"
+      ],
+      "js": ["src/injected/network-hook.js"],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "matches": [
+        "https://shopee.co.id/*",
+        "https://shopee.sg/*",
+        "https://shopee.com.my/*",
+        "https://shopee.ph/*",
+        "https://shopee.co.th/*",
+        "https://shopee.vn/*",
+        "https://shopee.tw/*",
+        "https://shopee.com.br/*",
+        "https://shopee.com.mx/*",
+        "https://shopee.com.co/*",
+        "https://shopee.cl/*"
+      ],
+      "js": ["src/content/bootstrap.js"],
+      "run_at": "document_start"
+    }
+  ],
+  "web_accessible_resources": [
+    {
+      "resources": ["src/content/*", "src/shared/*"],
+      "matches": [
+        "https://shopee.co.id/*",
+        "https://shopee.sg/*",
+        "https://shopee.com.my/*",
+        "https://shopee.ph/*",
+        "https://shopee.co.th/*",
+        "https://shopee.vn/*",
+        "https://shopee.tw/*",
+        "https://shopee.com.br/*",
+        "https://shopee.com.mx/*",
+        "https://shopee.com.co/*",
+        "https://shopee.cl/*"
+      ]
+    }
+  ]
+}
