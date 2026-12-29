@@ -15,7 +15,8 @@
     /^\/api\/v2\/item\/get_ratings/,
   ];
 
-  const REQUESTABLE_PATHS = ['/api/v4/search/search_hint'];
+  const REQUESTABLE_PATHS = ['/api/v4/search/search_hint', '/api/v4/pdp/get_pc'];
+  const REQUEST_TIMEOUT_MS = 15000;
 
   if (window[INSTALLED_FLAG]) {
     return;
@@ -118,8 +119,18 @@
       return;
     }
 
-    window.fetch(request.path, { credentials: 'include', headers: { accept: 'application/json', 'x-api-source': 'pc' } })
-      .then(async (response) => reply(request.id, response.status, await response.text()))
-      .catch(() => reply(request.id, 0, ''));
+    // XMLHttpRequest goes through the same request layer as Shopee's own calls, so the page adds its usual headers.
+    const xhr = new XMLHttpRequest();
+
+    xhr.open('GET', request.path, true);
+    xhr.withCredentials = true;
+    xhr.timeout = REQUEST_TIMEOUT_MS;
+    xhr.setRequestHeader('accept', 'application/json');
+    xhr.setRequestHeader('x-api-source', 'pc');
+    xhr.setRequestHeader('x-requested-with', 'XMLHttpRequest');
+    xhr.addEventListener('load', () => reply(request.id, xhr.status, xhr.responseText));
+    xhr.addEventListener('error', () => reply(request.id, 0, ''));
+    xhr.addEventListener('timeout', () => reply(request.id, 0, ''));
+    xhr.send();
   });
 })();

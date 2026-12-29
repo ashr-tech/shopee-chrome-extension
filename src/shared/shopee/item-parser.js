@@ -29,8 +29,14 @@ const ITEM_SIGNAL_KEYS = Object.freeze([
 ]);
 
 const NO_BRAND = /^(0|-|no ?brand|non ?brand|tidak ada merek|tanpa merek|sem marca|sin marca|không thương hiệu)$/i;
+const SellerFlag = Object.freeze({
+  OFFICIAL_SHOP: 'OFFICIAL_SHOP',
+  PREFERRED: 'PREFERRED',
+  PREFERRED_PLUS: 'PREFERRED_PLUS',
+});
 const MAX_MODELS = 200;
 const MAX_ATTRIBUTES = 40;
+const MAX_DESCRIPTION_LENGTH = 10_000;
 
 export function flattenItemSource(source) {
   if (!isObject(source)) {
@@ -124,6 +130,7 @@ export function parseItem(source, { capturedAt }) {
   const before = firstPrice(item.price_before_discount, item.price_min_before_discount, display.strikethrough_price);
   const priceBeforeDiscount = before !== null && price !== null && before > price ? before : null;
   const ratingValue = firstNumber(rating.rating_star, item.rating_star);
+  const sellerFlag = readSellerFlag(item);
 
   return {
     key: itemKeyOf(shopId, itemId),
@@ -151,16 +158,16 @@ export function parseItem(source, { capturedAt }) {
     brand: readBrand(item.brand),
     location: readText(item.shop_location) ?? readText(shop.shop_location),
     shopName: readText(item.shop_name) ?? readText(shop.shop_name),
-    isMall: readFlag(item, ['is_official_shop', 'is_mall']) ?? readFlag(shop, ['is_official_shop', 'is_mall']),
-    isPreferred: readFlag(item, ['is_preferred_plus_seller', 'shopee_verified', 'is_shopee_verified']),
-    freeShipping: readFlag(item, ['show_free_shipping']),
+    isMall: readFlag(item, ['is_official_shop', 'is_mall']) ?? readFlag(shop, ['is_official_shop', 'is_mall']) ?? sellerFlag.isMall,
+    isPreferred: sellerFlag.isPreferred ?? readFlag(item, ['is_preferred_plus_seller', 'shopee_verified', 'is_shopee_verified']),
+    freeShipping: readFlag(item, ['show_free_shipping', 'is_free_shipping']),
     image: readText(item.image),
     imageCount: Array.isArray(item.images) ? item.images.length : null,
-    hasVideo: Array.isArray(item.video_info_list) ? item.video_info_list.length > 0 : null,
+    hasVideo: readVideo(item),
     variations: readVariations(item.tier_variations),
     models: readModels(item.models),
     attributes: readAttributes(item.attributes),
-    descriptionLength: typeof item.description === 'string' ? item.description.trim().length : null,
+    description: readDescription(item),
     capturedAt,
   };
 }
@@ -183,6 +190,47 @@ function readDiscount(item, display, price, priceBeforeDiscount) {
   }
 
   return null;
+}
+
+function readVideo(item) {
+  const videos = Array.isArray(item.video_info_list) ? item.video_info_list : null;
+
+  if (videos?.length > 0) {
+    return true;
+  }
+
+  return readFlag(item, ['item_has_video']) ?? (videos ? false : null);
+}
+
+function readSellerFlag(item) {
+  if (!('seller_flag' in item)) {
+    return { isMall: null, isPreferred: null };
+  }
+
+  const flag = readText(item.seller_flag?.name);
+
+  return {
+    isMall: flag === SellerFlag.OFFICIAL_SHOP,
+    isPreferred: flag === SellerFlag.PREFERRED || flag === SellerFlag.PREFERRED_PLUS,
+  };
+}
+
+function readDescription(item) {
+  const plain = typeof item.description === 'string' ? item.description.trim() : '';
+
+  if (plain) {
+    return plain.slice(0, MAX_DESCRIPTION_LENGTH);
+  }
+
+  const paragraphs = item.rich_text_description?.paragraph_list;
+
+  if (!Array.isArray(paragraphs)) {
+    return null;
+  }
+
+  const text = paragraphs.map((paragraph) => readText(paragraph?.text)).filter(Boolean).join('\n');
+
+  return text ? text.slice(0, MAX_DESCRIPTION_LENGTH) : null;
 }
 
 function readBrand(value) {

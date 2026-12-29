@@ -1,5 +1,7 @@
 import { RouteKind } from '../constants.js';
-import { analyzeTitleTerms, buildKeywordReport, listingRows } from './keyword-report.js';
+import { analyzeDescription } from './description-report.js';
+import { analyzeTitleTerms, buildKeywordReport, listingRows, organicRanking } from './keyword-report.js';
+import { buildListingDetailsReport } from './listing-details-report.js';
 import { assessListing } from './listing-quality.js';
 import { buildMarketReport } from './market-report.js';
 import { buildReviewReport } from './review-report.js';
@@ -11,7 +13,7 @@ const REFERENCE_TERM_COUNT = 10;
 
 export function buildReport(tabState, now = Date.now()) {
   const { route, listing, items, shops, product, shop } = tabState;
-  const rows = listing ? listingRows(listing, items) : items.map((item) => ({ position: null, ad: false, item }));
+  const rows = listing ? rankRows(listingRows(listing, items)) : items.map(unlistedRow);
   const entries = listing?.entries ?? [];
   const keyword = route.kind === RouteKind.SEARCH && listing ? buildKeywordReport({ listing, items }) : null;
   const reference = referenceReport(tabState.reference);
@@ -19,6 +21,7 @@ export function buildReport(tabState, now = Date.now()) {
   return {
     rows: listing ? appendUnlisted(rows, items) : rows,
     market: buildMarketReport({ items, entries, now }),
+    listingDetails: route.kind === RouteKind.PRODUCT ? null : buildListingDetailsReport(items),
     shopRanking: buildShopRanking({ items, shops, entries }),
     keyword,
     titleTerms: keyword?.titleTerms ?? analyzeTitleTerms(items),
@@ -30,11 +33,13 @@ export function buildReport(tabState, now = Date.now()) {
 }
 
 function productReport(product, reference) {
+  const keywordTokens = reference?.keywordTokens ?? [];
+  const popularTerms = reference?.popularTerms ?? [];
+  const description = analyzeDescription(product.description, { title: product.name, keywordTokens, popularTerms });
+
   return {
-    quality: assessListing(product, {
-      keywordTokens: reference?.keywordTokens ?? [],
-      popularTerms: reference?.popularTerms ?? [],
-    }),
+    description,
+    quality: assessListing(product, { keywordTokens, popularTerms, description }),
     priceContext: reference && product.price != null ? priceContext(product, reference) : null,
   };
 }
@@ -72,9 +77,19 @@ function priceContext(product, reference) {
   };
 }
 
+function unlistedRow(item) {
+  return { position: null, ad: false, adKeyword: null, trafficSource: null, organicRank: null, item };
+}
+
+function rankRows(rows) {
+  const ranks = new Map(organicRanking(rows).map((entry) => [entry.position, entry.rank]));
+
+  return rows.map((row) => ({ ...row, organicRank: row.ad ? null : ranks.get(row.position) ?? null }));
+}
+
 function appendUnlisted(rows, items) {
   const listed = new Set(rows.map((row) => row.item.key));
-  const unlisted = items.filter((item) => !listed.has(item.key)).map((item) => ({ position: null, ad: false, item }));
+  const unlisted = items.filter((item) => !listed.has(item.key)).map(unlistedRow);
 
   return [...rows, ...unlisted];
 }

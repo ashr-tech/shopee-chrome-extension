@@ -41,11 +41,34 @@ describe('CSV exports', () => {
       categoryId: '100',
     };
 
-    const [header, line] = rowsOf(productsToCsv([{ position: 4, ad: true, item, shopName: 'Acme Store' }], { host: HOST }));
+    const [header, line] = rowsOf(productsToCsv([{ position: 4, ad: true, organicRank: null, adKeyword: 'kemeja pria', trafficSource: 2, item, shopName: 'Acme Store' }], { host: HOST }));
 
-    assert.ok(header.startsWith('position,ad,item_id,shop_id,url,name,shop_name'));
-    assert.ok(line.startsWith(`5,1,55,5,https://${HOST}/product/5/55,"'=HYPERLINK(""x"") Kemeja, ""Premium""",Acme Store,Jakarta,IDR,100,100,150,120,17,30,3000,900`));
-    assert.ok(line.endsWith(',2026-01-01T00:00:00.000Z,1,,0,,100'));
+    assert.ok(header.startsWith('position,is_ad,organic_rank,ad_keyword,traffic_source,item_id,shop_id,url,name,shop_name'));
+    assert.ok(header.endsWith('details_loaded,quality_score,category_path,image_count,has_video,variation_groups,variation_count,specifications,description_length,description'));
+    assert.ok(line.startsWith(`5,1,,kemeja pria,2,55,5,https://${HOST}/product/5/55,"'=HYPERLINK(""x"") Kemeja, ""Premium""",Acme Store,Jakarta,IDR,100,100,150,120,17,30,3000,900`));
+    assert.ok(line.endsWith(',2026-01-01T00:00:00.000Z,1,,0,,100,0,,,,,,,,,'));
+  });
+
+  it('adds product page details and a quality score when details are loaded', () => {
+    const item = {
+      itemId: '55',
+      shopId: '5',
+      name: 'Kemeja Flanel Pria Lengan Panjang Katun Premium',
+      price: 100,
+      detailedAt: 1,
+      categoryPath: [{ id: '1', name: 'Pakaian Pria' }, { id: '2', name: 'Kemeja' }],
+      imageCount: 6,
+      hasVideo: true,
+      variations: [{ name: 'Size', options: ['M', 'L'] }],
+      models: [{ name: 'M' }, { name: 'L' }],
+      attributes: [{ name: 'Bahan', value: 'Katun' }],
+      description: 'Kemeja katun\n#kemeja',
+    };
+
+    const [, line] = rowsOf(productsToCsv([{ position: 0, ad: false, organicRank: 1, item }], { host: HOST }));
+
+    assert.ok(line.startsWith('1,0,1,,,55,5,'));
+    assert.match(line, /,1,\d+,Pakaian Pria > Kemeja,6,1,"Size: M, L",2,Bahan: Katun,20,"Kemeja katun\n#kemeja"$/);
   });
 
   it('writes shops with ranks and rounded shares', () => {

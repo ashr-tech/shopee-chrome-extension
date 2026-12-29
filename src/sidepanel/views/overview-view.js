@@ -1,6 +1,6 @@
 import { formatAverage, formatCount, formatMoney, formatPercent, formatRating, pluralize } from '../utils/format.js';
 import { emptyState, hero, notice, statGrid, statTile } from './components.js';
-import { ageCard, groupCard, highlightsCard, priceBandsCard, ratingCard, segmentsCard, topProductsCard } from './market-cards.js';
+import { ageCard, groupCard, highlightsCard, listingDetailsCards, priceBandsCard, ratingCard, segmentsCard, topProductsCard } from './market-cards.js';
 
 const ESTIMATE_NOTE = 'Sales and revenue are estimates: units Shopee reports as sold in the last 30 days × today’s price. Only the products collected here are counted.';
 const CONCENTRATED_HHI = 2500;
@@ -49,6 +49,7 @@ export function overviewView({ report, totalCount, context }) {
     highlightsCard({ highlights: market.highlights, context }),
     priceBandsCard({ priceBands: market.priceBands, currency }),
     segmentsCard(market.segments),
+    listingDetailsCards(report.listingDetails),
     topProductsCard({ products: market.topProducts, currency }),
     ageCard(market.ageBuckets),
     ratingCard(market.ratingBuckets),

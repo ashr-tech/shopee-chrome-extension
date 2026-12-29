@@ -17,6 +17,7 @@ import {
   formatSignedMoney,
 } from '../utils/format.js';
 import { badge, card, externalLink, joinWithBullets, notice, statGrid, statTile } from './components.js';
+import { descriptionCards } from './description-cards.js';
 import { dailySalesCard, historyLineCard } from './history-charts.js';
 import { qualityChecklist, scoreSummary } from './quality-checklist.js';
 
@@ -47,6 +48,7 @@ export function productView({ report, tabState, history, context }) {
     ),
     priceContextCard(report.product.priceContext, item, currency),
     qualityCard(report.product.quality, report.reference),
+    descriptionCards({ id: 'product-description', analysis: report.product.description, keyword: report.reference?.keyword ?? null }),
     ratingBreakdownCard(item),
     variationsCard(item, currency),
     shopCard(tabState.shop, context),
@@ -75,8 +77,8 @@ function qualityCard(quality, reference) {
     {
       title: 'Listing quality',
       subtitle: reference
-        ? `Checks for the title, photos, details and reviews • keyword checks use your last search, “${reference.keyword}”`
-        : 'Checks for the title, photos, details and reviews • search a keyword first to also check the title against it',
+        ? `Checks for the title, photos, description, details and reviews • keyword checks use your last search, “${reference.keyword}”`
+        : 'Checks for the title, photos, description, details and reviews • search a keyword first to also check against it',
     },
     scoreSummary(quality.score),
     qualityChecklist(quality.checks),

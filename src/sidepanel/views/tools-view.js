@@ -1,5 +1,6 @@
 import { collectSuggestions } from '../../shared/analytics/keyword-suggestions.js';
-import { analyzeTitle, scoreChecks } from '../../shared/analytics/listing-quality.js';
+import { analyzeDescription } from '../../shared/analytics/description-report.js';
+import { analyzeDescriptionChecks, analyzeTitle, scoreChecks } from '../../shared/analytics/listing-quality.js';
 import { calculateProfit } from '../../shared/analytics/profit.js';
 import { contentTokens } from '../../shared/analytics/text-terms.js';
 import { RouteKind } from '../../shared/constants.js';
@@ -10,6 +11,7 @@ import { h } from '../utils/dom.js';
 import { formatCount, formatMoney, formatPercent, pluralize } from '../utils/format.js';
 import { EXPLORE_STOP_MESSAGES } from '../utils/labels.js';
 import { card, externalLink, notice, numberField, statGrid, statTile } from './components.js';
+import { descriptionSummary } from './description-cards.js';
 import { qualityChecklist, scoreSummary } from './quality-checklist.js';
 
 const TYPED_LIMIT = 30;
@@ -21,7 +23,7 @@ export function toolsView({ tabState, report, tools, profit, onToolsChange, onPr
   return [
     keywordFinderCard({ tabState, tools, currentKeyword, onToolsChange, actions, host: context.region.host }),
     typedSuggestionsCard({ tabState, host: context.region.host }),
-    titleCheckerCard({ tabState, report, tools, currentKeyword, onToolsChange }),
+    listingCheckerCard({ tabState, report, tools, currentKeyword, onToolsChange }),
     profitCard({ tabState, tools, profit, onToolsChange, onProfitChange, currency: tabState.product?.currency ?? context.region.currency }),
   ];
 }
@@ -96,19 +98,29 @@ function typedSuggestionsCard({ tabState, host }) {
   );
 }
 
-function titleCheckerCard({ tabState, report, tools, currentKeyword, onToolsChange }) {
-  const title = tools.title ?? tabState.product?.name ?? '';
+function listingCheckerCard({ tabState, report, tools, currentKeyword, onToolsChange }) {
+  const product = tabState.product;
+  const title = tools.title ?? product?.name ?? '';
+  const description = tools.description ?? product?.description ?? '';
   const keyword = currentKeyword ?? report.reference?.keyword ?? null;
+  const keywordTokens = contentTokens(keyword ?? '');
   const popularTerms = report.keyword
     ? report.keyword.titleTerms.words.filter((word) => !word.inKeyword).map((word) => word.term)
     : report.reference?.popularTerms ?? [];
 
-  const checks = title.trim() ? analyzeTitle(title, { brand: tabState.product?.brand ?? null, keywordTokens: contentTokens(keyword ?? ''), popularTerms }) : [];
+  const analysis = analyzeDescription(description, { title, keywordTokens, popularTerms });
+
+  const checks = [
+    ...(title.trim() ? analyzeTitle(title, { brand: product?.brand ?? null, keywordTokens, popularTerms }) : []),
+    ...(analysis ? analyzeDescriptionChecks(analysis, { keywordTokens }) : []),
+  ];
 
   return card(
     {
-      title: 'Title checker',
-      subtitle: keyword ? `Checks a product title, including against the keyword “${keyword}”` : 'Checks a product title • search a keyword first to also check it against that keyword',
+      title: 'Listing checker',
+      subtitle: keyword
+        ? `Checks a product title and description, including against the keyword “${keyword}”`
+        : 'Checks a product title and description • search a keyword first to also check them against that keyword',
     },
     h('textarea', {
       class: 'textarea',
@@ -119,6 +131,16 @@ function titleCheckerCard({ tabState, report, tools, currentKeyword, onToolsChan
       dataset: { focusKey: 'title-checker' },
       onInput: (event) => onToolsChange({ title: event.target.value }),
     }),
+    h('textarea', {
+      class: 'textarea',
+      rows: 6,
+      placeholder: 'Paste or write a product description',
+      'aria-label': 'Product description',
+      value: description,
+      dataset: { focusKey: 'description-checker' },
+      onInput: (event) => onToolsChange({ description: event.target.value }),
+    }),
+    analysis ? h('p', { class: 'muted' }, descriptionSummary(analysis)) : null,
     checks.length > 0 ? [scoreSummary(scoreChecks(checks)), qualityChecklist(checks)] : null,
   );
 }

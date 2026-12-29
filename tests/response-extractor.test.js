@@ -57,9 +57,101 @@ describe('extractShopeeRecords', () => {
     assert.equal(listing.descriptor.filtered, false);
     assert.equal(listing.totalCount, 8800);
     assert.deepEqual(listing.entries, [
-      { position: 60, itemKey: '1.11', ad: false },
-      { position: 61, itemKey: '2.12', ad: true },
+      { position: 60, itemKey: '1.11', ad: false, adKeyword: null, trafficSource: null },
+      { position: 61, itemKey: '2.12', ad: true, adKeyword: null, trafficSource: null },
     ]);
+  });
+
+  it('keeps the bid keyword and traffic source of ads, as Shopee sends them without a visible label', () => {
+    const items = [itemBasic({ itemId: 1, shopId: 1, name: 'Satu', price: 1000 }), itemBasic({ itemId: 2, shopId: 1, name: 'Dua', price: 1000 })];
+    const frame = searchItemsFrame({ keyword: 'kemeja', items, ads: [1] });
+    const payload = parseJsonPayload(frame.text);
+
+    payload.items[0].traffic_source = 1;
+    Object.assign(payload.items[1], { campaignid: 55, ads_keyword: 'kemeja pria', display_ad_tag: 0, traffic_source: 2 });
+
+    const listing = ofKind(extractShopeeRecords({ request: frame.request, payload }, { capturedAt: CAPTURED_AT }), RecordKind.LISTING)[0];
+
+    assert.deepEqual(listing.entries.map(({ ad, adKeyword, trafficSource }) => ({ ad, adKeyword, trafficSource })), [
+      { ad: false, adKeyword: null, trafficSource: 1 },
+      { ad: true, adKeyword: 'kemeja pria', trafficSource: 2 },
+    ]);
+  });
+
+  it('treats entries with ad markers as ads and keeps product page items marked as detailed', () => {
+    const items = [itemBasic({ itemId: 1, shopId: 1, name: 'Satu', price: 1000 }), itemBasic({ itemId: 2, shopId: 1, name: 'Dua', price: 1000 })];
+    const frame = searchItemsFrame({ keyword: 'kemeja', items });
+    const payload = parseJsonPayload(frame.text);
+
+    payload.items[1].ads_keyword = 'kemeja';
+
+    const listing = ofKind(extractShopeeRecords({ request: frame.request, payload }, { capturedAt: CAPTURED_AT }), RecordKind.LISTING)[0];
+    const detailed = ofKind(extract(productDetailFrame({ itemId: 3, shopId: 1, title: 'Tiga', price: 10, priceBeforeDiscount: 20, shop: null })), RecordKind.ITEM)[0];
+
+    assert.deepEqual(listing.entries.map((entry) => entry.ad), [false, true]);
+    assert.equal(detailed.item.detailedAt, CAPTURED_AT);
+    assert.equal(ofKind(extract(frame), RecordKind.ITEM)[0].item.detailedAt, undefined);
+  });
+
+  it('reads the newer search format where product data sits outside item_basic', () => {
+    const frame = {
+      request: { url: 'https://shopee.co.id/api/v4/search/search_items?by=relevancy&keyword=kemeja&limit=60&newest=0', method: 'GET', body: null },
+      text: JSON.stringify({
+        total_count: 10,
+        items: [{
+          item_basic: null,
+          adsid: 4016,
+          campaignid: 3142,
+          ads_keyword: 'kemeja flanel pria',
+          traffic_source: 2,
+          itemid: 278,
+          shopid: 109,
+          item_data: {
+            itemid: 278,
+            shopid: 109,
+            catid: 100011,
+            ctime: 1_717_777_989,
+            liked_count: 705,
+            shopee_verified: true,
+            item_rating: { rating_star: 4.75, rating_count: [1911, 10, 20, 30, 151, 1700] },
+            item_card_display_price: { price: 7_219_900_000, strikethrough_price: 7_599_900_000, discount: 5 },
+            item_card_display_sold_count: { historical_sold_count: 4636, monthly_sold_count: 380 },
+            shop_data: { shop_name: 'Fighter_oficial' },
+          },
+          item_card_displayed_asset: {
+            name: 'Kemeja Flanel Pria Jumbo',
+            image: 'sg-hash',
+            images: ['a', 'b'],
+            shop_location: 'Kab. Pekalongan',
+            seller_flag: { name: 'OFFICIAL_SHOP' },
+            icon_in_image: { icon_type: 2, ads_text: 'Ad' },
+          },
+        }],
+      }),
+    };
+
+    const records = extract(frame);
+    const item = ofKind(records, RecordKind.ITEM)[0].item;
+    const [entry] = ofKind(records, RecordKind.LISTING)[0].entries;
+
+    assert.deepEqual(
+      { name: item.name, price: item.price, before: item.priceBeforeDiscount, monthly: item.monthlySold, total: item.historicalSold, ratings: item.ratingCount, location: item.location, shop: item.shopName, mall: item.isMall, preferred: item.isPreferred },
+      { name: 'Kemeja Flanel Pria Jumbo', price: 72_199, before: 75_999, monthly: 380, total: 4636, ratings: 1911, location: 'Kab. Pekalongan', shop: 'Fighter_oficial', mall: true, preferred: false },
+    );
+    assert.deepEqual({ ad: entry.ad, adKeyword: entry.adKeyword, trafficSource: entry.trafficSource }, { ad: true, adKeyword: 'kemeja flanel pria', trafficSource: 2 });
+  });
+
+  it('reads video and free shipping flags from the product page', () => {
+    const frame = productDetailFrame({ itemId: 7, shopId: 1, title: 'Kemeja', price: 10, priceBeforeDiscount: 20, shop: null });
+    const payload = parseJsonPayload(frame.text);
+
+    Object.assign(payload.data.item, { item_has_video: true, is_free_shipping: false });
+    payload.data.product_images = {};
+
+    const [record] = ofKind(extractShopeeRecords({ request: frame.request, payload }, { capturedAt: CAPTURED_AT }), RecordKind.ITEM);
+
+    assert.equal(record.item.hasVideo, true);
+    assert.equal(record.item.freeShipping, false);
   });
 
   it('marks listings that use filters', () => {
@@ -75,7 +167,7 @@ describe('extractShopeeRecords', () => {
 
     assert.equal(listing.descriptor.kind, ListingKind.SHOP);
     assert.equal(listing.descriptor.key, '9');
-    assert.deepEqual(listing.entries, [{ position: 30, itemKey: '9.21', ad: false }]);
+    assert.deepEqual(listing.entries, [{ position: 30, itemKey: '9.21', ad: false, adKeyword: null, trafficSource: null }]);
   });
 
   it('merges the product page price, review and media blocks into the item', () => {
@@ -112,6 +204,7 @@ describe('extractShopeeRecords', () => {
     assert.deepEqual(item.attributes, [{ name: 'Bahan', value: 'Katun' }]);
     assert.deepEqual(item.variations, [{ name: 'Size', options: ['S', 'M', 'L'] }]);
     assert.deepEqual(item.categoryPath.map((category) => category.name), ['Pakaian Pria', 'Kemeja']);
+    assert.equal(item.description, 'Kemeja katun yang nyaman dipakai.');
 
     assert.equal(parsedShop.shopId, '5');
     assert.equal(parsedShop.username, 'acme.store');
@@ -119,6 +212,17 @@ describe('extractShopeeRecords', () => {
     assert.equal(parsedShop.ratingCount, 10_000);
     assert.equal(parsedShop.responseRate, 97);
     assert.equal(parsedShop.isPreferred, true);
+  });
+
+  it('reads a rich-text description when there is no plain one', () => {
+    const frame = productDetailFrame({ itemId: 56, shopId: 5, title: 'Kemeja', price: 100, priceBeforeDiscount: 120, shop: null });
+    const payload = parseJsonPayload(frame.text);
+
+    payload.data.item.rich_text_description = { paragraph_list: [{ type: 0, text: 'Baris satu' }, { type: 1, img_id: 'x' }, { type: 0, text: 'Baris dua' }] };
+
+    const [record] = ofKind(extractShopeeRecords({ request: frame.request, payload }, { capturedAt: CAPTURED_AT }), RecordKind.ITEM);
+
+    assert.equal(record.item.description, 'Baris satu\nBaris dua');
   });
 
   it('reads ratings, the rating summary and the page they came from', () => {

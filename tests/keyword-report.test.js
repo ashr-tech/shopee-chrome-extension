@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-import { DifficultyLevel, analyzeTitleTerms, buildKeywordReport, findRanks, organicRanking, listingRows } from '../src/shared/analytics/keyword-report.js';
+import { DifficultyLevel, adKeywordReport, analyzeTitleTerms, buildKeywordReport, findRanks, listingRows, organicRanking } from '../src/shared/analytics/keyword-report.js';
 
 function product(index, overrides = {}) {
   return {
@@ -98,5 +98,22 @@ describe('findRanks', () => {
 
     assert.deepEqual(organicRanking(rows).map((entry) => entry.rank), [1, 2]);
     assert.deepEqual(findRanks({ rows, shops: [], query: '  ' }), []);
+  });
+});
+
+describe('adKeywordReport', () => {
+  it('counts the keywords behind ads with their shops and best position', () => {
+    const rows = [
+      { position: 0, ad: true, adKeyword: 'Kemeja Pria', item: { shopId: '1' } },
+      { position: 3, ad: true, adKeyword: 'kemeja pria', item: { shopId: '2' } },
+      { position: 5, ad: true, adKeyword: 'kemeja flanel', item: { shopId: '1' } },
+      { position: 1, ad: true, adKeyword: null, item: { shopId: '3' } },
+      { position: 2, ad: false, adKeyword: 'ignored', item: { shopId: '4' } },
+    ];
+
+    assert.deepEqual(adKeywordReport(rows), [
+      { keyword: 'Kemeja Pria', ads: 2, shops: 2, bestPosition: 1 },
+      { keyword: 'kemeja flanel', ads: 1, shops: 1, bestPosition: 6 },
+    ]);
   });
 });

@@ -1,4 +1,7 @@
 const FRAME_SEPARATOR = '\n';
+const VERIFICATION_STATUSES = new Set([403, 418, 429]);
+const BOT_CHECK_ERROR_FLOOR = 90_000_000;
+const VERIFICATION_PATH = /^\/verify\//;
 
 export function readResponseFrame(detail) {
   const parts = splitFrame(detail);
@@ -47,6 +50,14 @@ export function isSuccessfulPayload(payload) {
   const error = Number(payload.error ?? 0);
 
   return !(error > 0);
+}
+
+export function isVerificationReply(status, payload) {
+  return VERIFICATION_STATUSES.has(status) || Number(payload?.error ?? 0) >= BOT_CHECK_ERROR_FLOOR;
+}
+
+export function isVerificationPath(pathname) {
+  return VERIFICATION_PATH.test(pathname);
 }
 
 export function requestPath(request) {

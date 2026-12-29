@@ -1,7 +1,9 @@
+import { analyzeDescription } from '../../shared/analytics/description-report.js';
+import { assessListing } from '../../shared/analytics/listing-quality.js';
 import { dailySalesSinceListing, listingAgeDays, monthlyRevenueOf } from '../../shared/analytics/market-report.js';
 import { imageUrl, productUrl, shopUrl } from '../../shared/shopee/urls.js';
 import { h, replaceContent } from '../utils/dom.js';
-import { formatAge, formatAverage, formatCount, formatDate, formatMoney, formatMoneyRange, formatPercent, formatRating } from '../utils/format.js';
+import { formatAge, formatAverage, formatCount, formatDate, formatMoney, formatMoneyRange, formatPercent, formatRating, pluralize } from '../utils/format.js';
 import { badge, externalLink, joinWithBullets } from './components.js';
 
 const expandedRows = new Set();
@@ -46,6 +48,7 @@ export function productRow(row, { region, shopsById, categories, scope, now = Da
   const meta = [
     row.position != null ? h('span', { class: 'rank', 'aria-label': `Position ${row.position + 1}` }, row.position + 1) : null,
     row.ad ? badge('Ad', 'ad') : null,
+    row.adKeyword ? `bids on “${row.adKeyword}”` : null,
     item.isMall ? badge('Mall', 'mall') : null,
     item.isPreferred ? badge('Preferred') : null,
     shop?.name ?? item.shopName,
@@ -124,11 +127,26 @@ function productDetails({ item, shop, region, categories, currency, now }) {
       item.stock != null ? `${formatCount(item.stock)} in stock` : null,
     ]))),
     item.brand || category ? detailSection('Product', h('p', null, joinWithBullets([item.brand ? `Brand: ${item.brand}` : null, category]))) : null,
+    item.detailedAt != null ? detailSection('Listing', h('p', null, joinWithBullets(listingParts(item)))) : null,
     detailSection('Shop', h('p', null, joinWithBullets([
       externalLink(shopUrl(region.host, shop ?? { shopId: item.shopId }), shop?.name ?? item.shopName ?? 'Open shop'),
       shop?.followers != null ? `${formatCount(shop.followers)} followers` : null,
       shop?.rating != null ? `★ ${formatRating(shop.rating)}` : null,
     ]))),
+  ];
+}
+
+function listingParts(item) {
+  const description = analyzeDescription(item.description, { title: item.name });
+  const { score } = assessListing(item, { description });
+
+  return [
+    score != null ? `Quality ${score} of 100` : null,
+    item.models?.length > 0 ? pluralize(item.models.length, 'variation') : null,
+    item.attributes?.length > 0 ? pluralize(item.attributes.length, 'specification') : null,
+    item.imageCount != null ? pluralize(item.imageCount, 'photo') : null,
+    item.hasVideo ? 'Video' : 'No video',
+    description ? `${formatCount(description.characters)}-character description • ${pluralize(description.hashtags.length, 'hashtag')}` : 'No description',
   ];
 }
 

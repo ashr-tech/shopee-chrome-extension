@@ -1,7 +1,8 @@
-import { ExploreStopReason } from '../shared/constants.js';
+import { ExploreStopReason, LookupResult } from '../shared/constants.js';
 import { normalizeKeyword } from '../shared/shopee/route-parser.js';
 
-const LOOKUP_DELAY_MS = 350;
+const MIN_LOOKUP_DELAY_MS = 1200;
+const MAX_LOOKUP_DELAY_MS = 2000;
 const BLOCKED_AFTER_FAILURES = 3;
 const MAX_SEED_LENGTH = 80;
 const SUFFIXES = Object.freeze([...'abcdefghijklmnopqrstuvwxyz0123456789']);
@@ -62,14 +63,20 @@ export class KeywordExplorer {
 
   async #run(runId, prefixes) {
     for (const prefix of prefixes) {
-      const succeeded = await this.#lookup(prefix);
+      const result = await this.#lookup(prefix);
 
       if (runId !== this.#runId) {
         return;
       }
 
+      if (result === LookupResult.VERIFICATION) {
+        this.#finish(ExploreStopReason.VERIFICATION);
+
+        return;
+      }
+
       const done = this.#status.done + 1;
-      const failed = this.#status.failed + (succeeded ? 0 : 1);
+      const failed = this.#status.failed + (result === LookupResult.LOADED ? 0 : 1);
 
       this.#status = { ...this.#status, done, failed };
 
@@ -80,7 +87,7 @@ export class KeywordExplorer {
       }
 
       this.#onChange();
-      await delay(LOOKUP_DELAY_MS);
+      await delay(MIN_LOOKUP_DELAY_MS + Math.random() * (MAX_LOOKUP_DELAY_MS - MIN_LOOKUP_DELAY_MS));
 
       if (runId !== this.#runId) {
         return;

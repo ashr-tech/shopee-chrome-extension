@@ -56,6 +56,7 @@ export function keywordsView({ report, tabState, history, rankQuery, onRankQuery
       terms: terms.phrases.filter((term) => !term.inKeyword),
       showPosition: Boolean(keyword),
     }),
+    keyword ? adKeywordsCard(keyword.adKeywords, context.region.host) : null,
     keyword ? relatedCard({ hints: tabState.hints, keyword: keyword.keyword, host: context.region.host, onExplore }) : null,
     keyword ? historyCards(history, context.region.currency) : null,
     keyword ? rankFinderCard({ rows: keyword.rows, shops: tabState.shops, query: rankQuery, onQueryChange: onRankQueryChange, host: context.region.host }) : null,
@@ -161,6 +162,38 @@ function termsCard({ id, title, subtitle, terms, showPosition }) {
         formatCount(term.monthlySold),
         ...(showPosition ? [formatAverage(term.averagePosition)] : []),
       ]),
+    }),
+  });
+}
+
+function adKeywordsCard(adKeywords, host) {
+  if (adKeywords.length === 0) {
+    return null;
+  }
+
+  const title = 'Keywords sellers bid on';
+
+  return chartCard({
+    id: 'ad-keywords',
+    title,
+    subtitle: 'The keywords behind the ads in these results, from Shopee’s data',
+    renderChart: () => barList({
+      ariaLabel: title,
+      items: adKeywords.map((entry) => ({
+        label: entry.keyword,
+        value: entry.ads,
+        valueText: `${pluralize(entry.ads, 'ad')} • best #${entry.bestPosition}`,
+        tooltip: {
+          value: pluralize(entry.ads, 'ad'),
+          label: entry.keyword,
+          details: [pluralize(entry.shops, 'shop'), `Best position #${entry.bestPosition}`],
+        },
+      })),
+    }),
+    renderTable: () => dataTable({
+      caption: title,
+      columns: [{ label: 'Keyword' }, { label: 'Ads', numeric: true }, { label: 'Shops', numeric: true }, { label: 'Best', numeric: true }],
+      rows: adKeywords.map((entry) => [externalLink(searchUrl(host, entry.keyword), entry.keyword), formatCount(entry.ads), formatCount(entry.shops), `#${entry.bestPosition}`]),
     }),
   });
 }

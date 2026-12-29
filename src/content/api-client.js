@@ -1,7 +1,7 @@
 import { API_REPLY_EVENT, API_REQUEST_EVENT } from '../shared/constants.js';
 import { readReplyFrame } from '../shared/shopee/api-frames.js';
 
-const REQUEST_TIMEOUT_MS = 10_000;
+const REQUEST_TIMEOUT_MS = 20_000;
 const FAILED_REPLY = Object.freeze({ status: 0, text: '' });
 
 export class ApiClient {

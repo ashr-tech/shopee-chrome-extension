@@ -4,8 +4,8 @@ import { drawColumnChart } from '../charts/column-chart.js';
 import { dataTable } from '../charts/data-table.js';
 import { h } from '../utils/dom.js';
 import { formatAverage, formatCount, formatMoney, formatPercent } from '../utils/format.js';
-import { AGE_BUCKET_LABELS, RATING_BUCKET_LABELS, SEGMENT_LABELS } from '../utils/labels.js';
-import { card } from './components.js';
+import { AGE_BUCKET_LABELS, RATING_BUCKET_LABELS, SCORE_BAND_LABELS, SEGMENT_LABELS } from '../utils/labels.js';
+import { card, statGrid, statTile } from './components.js';
 import { productRow } from './product-row.js';
 
 const CHART_HEIGHT = 168;
@@ -107,6 +107,50 @@ export function segmentsCard(segments) {
       rows: items.map((item) => [item.label, formatCount(item.products), item.valueText]),
     }),
   });
+}
+
+export function listingDetailsCards(listingDetails) {
+  if (!listingDetails) {
+    return null;
+  }
+
+  const bands = listingDetails.scoreBands.filter((band) => band.products > 0);
+
+  return [
+    card(
+      { title: 'Listing details', subtitle: `From the ${formatCount(listingDetails.count)} products whose details are loaded` },
+      statGrid(
+        statTile({ value: formatAverage(listingDetails.averageScore), label: 'Average quality score', note: 'Out of 100' }),
+        statTile({ value: formatAverage(listingDetails.averagePhotos), label: 'Photos per product' }),
+        statTile({ value: formatAverage(listingDetails.averageVariations), label: 'Variations per product' }),
+        statTile({ value: formatCount(listingDetails.averageDescriptionLength), label: 'Description length', note: 'Average characters' }),
+        statTile({ value: formatPercent(listingDetails.videoShare), label: 'With a video' }),
+        statTile({ value: formatPercent(listingDetails.hashtagShare), label: 'With hashtags' }),
+        listingDetails.contactShare > 0 ? statTile({ value: formatPercent(listingDetails.contactShare), label: 'With contact details' }) : null,
+      ),
+    ),
+    bands.length >= 2
+      ? chartCard({
+        id: 'score-bands',
+        title: 'Do better listings sell more?',
+        subtitle: 'Average units sold in 30 days per product, by listing quality score',
+        renderChart: () => barList({
+          ariaLabel: 'Average units sold by listing quality score',
+          items: bands.map((band) => ({
+            label: SCORE_BAND_LABELS[band.key],
+            value: band.averageMonthlySold ?? 0,
+            valueText: formatAverage(band.averageMonthlySold),
+            tooltip: { value: `${formatAverage(band.averageMonthlySold)} sold per product`, label: SCORE_BAND_LABELS[band.key], details: [`${formatCount(band.products)} products`] },
+          })),
+        }),
+        renderTable: () => dataTable({
+          caption: 'Average units sold by listing quality score',
+          columns: [{ label: 'Score' }, { label: 'Products', numeric: true }, { label: 'Sold per product', numeric: true }],
+          rows: bands.map((band) => [SCORE_BAND_LABELS[band.key], formatCount(band.products), formatAverage(band.averageMonthlySold)]),
+        }),
+      })
+      : null,
+  ];
 }
 
 export function ageCard(ageBuckets) {

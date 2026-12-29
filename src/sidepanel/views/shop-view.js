@@ -4,7 +4,7 @@ import { dataTable } from '../charts/data-table.js';
 import { formatAge, formatCount, formatDate, formatMoney, formatPercent, formatRating, formatSignedCount, pluralize } from '../utils/format.js';
 import { notice, sectionHeading, statGrid, statTile } from './components.js';
 import { historyLineCard } from './history-charts.js';
-import { groupCard, highlightsCard, priceBandsCard, topProductsCard } from './market-cards.js';
+import { groupCard, highlightsCard, listingDetailsCards, priceBandsCard, topProductsCard } from './market-cards.js';
 
 const SECONDS_PER_HOUR = 3600;
 const SECONDS_PER_MINUTE = 60;
@@ -47,6 +47,7 @@ export function shopView({ report, tabState, history, categories, context }) {
         highlightsCard({ highlights: market.highlights, context }),
         topProductsCard({ products: market.topProducts, currency, id: 'shop-top-products', title: 'Best sellers' }),
         priceBandsCard({ priceBands: market.priceBands, currency, id: 'shop-price-bands' }),
+        listingDetailsCards(report.listingDetails),
         groupCard({
           id: 'shop-categories',
           title: 'Categories',

@@ -87,7 +87,7 @@ function catalogRecords(payload, path, params, capturedAt) {
     const item = parseItem(detailItemSource(container), context);
 
     if (item) {
-      records.push({ kind: RecordKind.ITEM, item });
+      records.push({ kind: RecordKind.ITEM, item: { ...item, detailedAt: capturedAt } });
     }
   }
 
@@ -118,7 +118,13 @@ function catalogRecords(payload, path, params, capturedAt) {
       descriptor,
       totalCount,
       noMore,
-      entries: entries.map((entry) => ({ position: offset + entry.index, itemKey: entry.itemKey, ad: entry.ad })),
+      entries: entries.map((entry) => ({
+        position: offset + entry.index,
+        itemKey: entry.itemKey,
+        ad: entry.ad,
+        adKeyword: entry.adKeyword,
+        trafficSource: entry.trafficSource,
+      })),
       capturedAt,
     });
   }

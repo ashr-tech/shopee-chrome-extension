@@ -1,7 +1,7 @@
-import { LISTING_PAGE_COUNTS, REVIEW_PAGE_COUNTS, WalkTarget } from '../../shared/constants.js';
+import { DETAIL_RUN_COUNTS, DetailRunMode, LISTING_PAGE_COUNTS, REVIEW_PAGE_COUNTS, WalkTarget } from '../../shared/constants.js';
 import { h } from '../utils/dom.js';
 import { formatCount, initials, pluralize } from '../utils/format.js';
-import { WALK_STOP_MESSAGES } from '../utils/labels.js';
+import { DETAIL_STOP_MESSAGES, WALK_STOP_MESSAGES } from '../utils/labels.js';
 import { joinWithBullets } from './components.js';
 
 export const CollectionMode = Object.freeze({
@@ -50,8 +50,9 @@ export function entityHeader({ title, meta, imageUrl, tracking }) {
   );
 }
 
-export function collectionPanel({ mode, productCount, shopCount, reviewCount, reviewTotal, walk, pages, actions }) {
+export function collectionPanel({ mode, productCount, shopCount, reviewCount, reviewTotal, walk, pages, details, detailTargetCount, detailCount, actions }) {
   const isWalking = walk.running && walk.target === MODE_TARGETS[mode];
+  const isBusy = isWalking || details.running;
 
   return h(
     'section',
@@ -62,8 +63,9 @@ export function collectionPanel({ mode, productCount, shopCount, reviewCount, re
       summaryLine({ mode, productCount, shopCount, reviewCount, reviewTotal }),
       isWalking ? walkProgress(mode, walk) : h('p', { class: 'muted' }, idleMessage(mode, walk)),
     ),
-    mode === CollectionMode.BROWSE ? null : walkRow({ mode, isWalking, pages, actions }),
-    exportRow({ mode, productCount, reviewCount, isWalking, actions }),
+    mode === CollectionMode.BROWSE ? null : walkRow({ mode, isWalking, isBusy, pages, actions }),
+    mode === CollectionMode.REVIEWS ? null : detailRows({ details, detailTargetCount, detailCount, isBusy, actions }),
+    exportRow({ mode, productCount, reviewCount, isBusy, actions }),
   );
 }
 
@@ -133,7 +135,7 @@ function summaryLine({ mode, productCount, shopCount, reviewCount, reviewTotal }
   );
 }
 
-function walkRow({ mode, isWalking, pages, actions }) {
+function walkRow({ mode, isWalking, isBusy, pages, actions }) {
   const isReviews = mode === CollectionMode.REVIEWS;
 
   if (isWalking) {
@@ -157,11 +159,58 @@ function walkRow({ mode, isWalking, pages, actions }) {
       },
       (isReviews ? REVIEW_PAGE_COUNTS : LISTING_PAGE_COUNTS).map((count) => h('option', { value: count, selected: count === pages }, `+${count} ${count === 1 ? 'page' : 'pages'}`)),
     ),
-    h('button', { type: 'button', class: 'button button-primary', onClick: actions.startPageWalk }, isReviews ? 'Load more reviews' : 'Load more pages'),
+    h('button', { type: 'button', class: 'button button-primary', disabled: isBusy, onClick: actions.startPageWalk }, isReviews ? 'Load more reviews' : 'Load more pages'),
   );
 }
 
-function exportRow({ mode, productCount, reviewCount, isWalking, actions }) {
+function detailRows({ details, detailTargetCount, detailCount, isBusy, actions }) {
+  if (details.running) {
+    const total = Math.max(1, details.total);
+    const where = details.mode === DetailRunMode.BACKGROUND ? 'Loading product details in a background window' : 'Loading product details';
+
+    return [
+      h(
+        'div',
+        { class: 'meter', role: 'progressbar', 'aria-label': where, 'aria-valuemin': 0, 'aria-valuemax': total, 'aria-valuenow': details.done },
+        h('div', { class: 'meter-fill', style: { '--ratio': String(Math.min(1, details.done / total)) } }),
+      ),
+      h('p', { class: 'muted' }, `${where} • ${formatCount(details.done)} of ${formatCount(details.total)}${details.failed > 0 ? ` • ${formatCount(details.failed)} failed` : ''}`),
+      h('div', { class: 'toolbar' }, h('button', { type: 'button', class: 'button button-primary', onClick: actions.stopDetailRun }, 'Stop loading details')),
+    ];
+  }
+
+  return [
+    details.stopReason ? h('p', { class: 'muted' }, DETAIL_STOP_MESSAGES[details.stopReason](details)) : null,
+    h(
+      'div',
+      { class: 'toolbar' },
+      h(
+        'select',
+        {
+          class: 'select',
+          'aria-label': 'Number of products to load details for',
+          disabled: isBusy,
+          dataset: { focusKey: 'detail-count' },
+          onChange: (event) => actions.setDetailCount(Number(event.target.value)),
+        },
+        DETAIL_RUN_COUNTS.map((count) => h('option', { value: count, selected: count === detailCount }, `${count} products`)),
+      ),
+      h(
+        'button',
+        {
+          type: 'button',
+          class: 'button button-primary',
+          disabled: isBusy || detailTargetCount === 0,
+          title: detailTargetCount === 0 ? 'Every collected product already has its details' : 'Loads descriptions, variations and specifications without opening each product',
+          onClick: actions.startDetailRun,
+        },
+        'Load product details',
+      ),
+    ),
+  ];
+}
+
+function exportRow({ mode, productCount, reviewCount, isBusy, actions }) {
   const isReviews = mode === CollectionMode.REVIEWS;
   const isEmpty = isReviews ? reviewCount === 0 && productCount === 0 : productCount === 0;
 
@@ -175,7 +224,7 @@ function exportRow({ mode, productCount, reviewCount, isWalking, actions }) {
         h('button', { type: 'button', class: 'button', disabled: productCount === 0, onClick: actions.exportShopsCsv }, 'Export shops CSV'),
       ],
     h('button', { type: 'button', class: 'button', disabled: isEmpty, onClick: actions.exportJson }, 'Export JSON'),
-    h('button', { type: 'button', class: 'button', disabled: isEmpty || isWalking, title: 'Clear everything collected in this tab', onClick: actions.resetCollection }, 'Clear'),
+    h('button', { type: 'button', class: 'button', disabled: isEmpty || isBusy, title: 'Clear everything collected in this tab', onClick: actions.resetCollection }, 'Clear'),
   );
 }
 

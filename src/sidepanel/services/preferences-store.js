@@ -1,5 +1,5 @@
 import { DEFAULT_PROFIT_INPUTS } from '../../shared/analytics/profit.js';
-import { LISTING_PAGE_COUNTS, REVIEW_PAGE_COUNTS } from '../../shared/constants.js';
+import { DETAIL_RUN_COUNTS, LISTING_PAGE_COUNTS, REVIEW_PAGE_COUNTS } from '../../shared/constants.js';
 
 const PREFERENCES_KEY = 'preferences';
 
@@ -18,6 +18,7 @@ export const ViewKey = Object.freeze({
 const DEFAULT_PREFERENCES = Object.freeze({
   listingPages: LISTING_PAGE_COUNTS[1],
   reviewPages: REVIEW_PAGE_COUNTS[1],
+  detailCount: DETAIL_RUN_COUNTS[1],
   views: {},
   profit: DEFAULT_PROFIT_INPUTS,
 });

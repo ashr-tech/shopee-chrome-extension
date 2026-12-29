@@ -1,4 +1,5 @@
 import { buildReport } from '../shared/analytics/report-builder.js';
+import { needsDetails } from '../shared/collection/detail-targets.js';
 import { MessageType, RouteKind, TrackedKind } from '../shared/constants.js';
 import { isShopeeUrl } from '../shared/shopee/regions.js';
 import { imageUrl, productUrl, searchUrl, shopUrl } from '../shared/shopee/urls.js';
@@ -63,7 +64,7 @@ const DEFAULT_PRODUCTS_QUERY = Object.freeze({ search: '', filter: ProductFilter
 const DEFAULT_REVIEWS_QUERY = Object.freeze({ search: '', filter: ReviewFilter.ALL, sort: ReviewSort.NEWEST, limit: REVIEWS_PAGE_SIZE });
 const DEFAULT_SHOPS_QUERY = Object.freeze({ limit: SHOPS_PAGE_SIZE });
 const DEFAULT_TRACKING_QUERY = Object.freeze({ kind: TrackingFilter.ALL, expanded: [] });
-const DEFAULT_TOOLS = Object.freeze({ seed: null, title: null, price: null });
+const DEFAULT_TOOLS = Object.freeze({ seed: null, title: null, description: null, price: null });
 
 export class SidePanelController {
   #root;
@@ -96,6 +97,9 @@ export class SidePanelController {
     resetCollection: () => this.#sendToTab({ type: MessageType.RESET_COLLECTION }),
     startExplore: (seed) => this.#sendToTab({ type: MessageType.START_KEYWORD_EXPLORE, seed }),
     stopExplore: () => this.#sendToTab({ type: MessageType.STOP_KEYWORD_EXPLORE }),
+    startDetailRun: () => this.#sendToTab({ type: MessageType.START_DETAIL_RUN, count: this.#preferences.detailCount }),
+    stopDetailRun: () => this.#sendToTab({ type: MessageType.STOP_DETAIL_RUN }),
+    setDetailCount: (detailCount) => this.#updatePreferences({ detailCount }),
     exportProductsCsv: () => exportProductsCsv({ name: this.#exportName(), host: this.#tabState.region.host, rows: this.#report.rows, shops: this.#tabState.shops }),
     exportShopsCsv: () => exportShopsCsv({ name: this.#exportName(), host: this.#tabState.region.host, ranking: this.#report.shopRanking }),
     exportReviewsCsv: () => exportReviewsCsv({ name: this.#exportName(), ratings: this.#tabState.ratings }),
@@ -437,6 +441,9 @@ export class SidePanelController {
         reviewTotal: this.#report.reviews?.total ?? null,
         walk: state.walk,
         pages: this.#walkPages(),
+        details: state.details,
+        detailTargetCount: state.items.filter(needsDetails).length,
+        detailCount: this.#preferences.detailCount,
         actions: this.#actions,
       }),
       viewTabs({

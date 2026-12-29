@@ -1,5 +1,6 @@
-import { tokenize } from './text-terms.js';
+import { contactCount } from './description-report.js';
 import { STOPWORDS } from './stopwords.js';
+import { tokenize } from './text-terms.js';
 
 export const CheckStatus = Object.freeze({
   PASS: 'pass',
@@ -19,6 +20,11 @@ export const CheckKey = Object.freeze({
   IMAGES: 'images',
   VIDEO: 'video',
   DESCRIPTION: 'description',
+  DESCRIPTION_KEYWORD: 'description-keyword',
+  DESCRIPTION_HASHTAGS: 'description-hashtags',
+  DESCRIPTION_MEASUREMENTS: 'description-measurements',
+  DESCRIPTION_OVERUSED: 'description-overused',
+  DESCRIPTION_CONTACTS: 'description-contacts',
   ATTRIBUTES: 'attributes',
   VARIATIONS: 'variations',
   RATING: 'rating',
@@ -45,6 +51,11 @@ const CHECK_WEIGHTS = Object.freeze({
   [CheckKey.IMAGES]: 2,
   [CheckKey.VIDEO]: 1,
   [CheckKey.DESCRIPTION]: 1.5,
+  [CheckKey.DESCRIPTION_KEYWORD]: 1,
+  [CheckKey.DESCRIPTION_HASHTAGS]: 0.5,
+  [CheckKey.DESCRIPTION_MEASUREMENTS]: 0.5,
+  [CheckKey.DESCRIPTION_OVERUSED]: 0.5,
+  [CheckKey.DESCRIPTION_CONTACTS]: 1.5,
   [CheckKey.ATTRIBUTES]: 1,
   [CheckKey.VARIATIONS]: 0.5,
   [CheckKey.RATING]: 2,
@@ -85,12 +96,37 @@ export function analyzeTitle(title, { brand = null, keywordTokens = [], popularT
   return checks;
 }
 
-export function assessListing(item, { keywordTokens = [], popularTerms = [] } = {}) {
+export function analyzeDescriptionChecks(description, { keywordTokens = [] } = {}) {
+  if (!description) {
+    return [check(CheckKey.DESCRIPTION, CheckStatus.UNKNOWN)];
+  }
+
+  const checks = [rangeCheck(CheckKey.DESCRIPTION, description.characters, { pass: 300, warn: 100 })];
+
+  if (keywordTokens.length > 0) {
+    const coverage = description.keyword.used.length / description.keyword.total;
+
+    checks.push(check(CheckKey.DESCRIPTION_KEYWORD, coverage === 1 ? CheckStatus.PASS : coverage >= 0.5 ? CheckStatus.WARN : CheckStatus.FAIL, { missing: description.keyword.missing }));
+  }
+
+  const contacts = contactCount(description);
+
+  checks.push(
+    check(CheckKey.DESCRIPTION_HASHTAGS, description.hashtags.length > 0 ? CheckStatus.PASS : CheckStatus.WARN, { count: description.hashtags.length }),
+    check(CheckKey.DESCRIPTION_MEASUREMENTS, description.measurements > 0 ? CheckStatus.PASS : CheckStatus.WARN, { count: description.measurements }),
+    check(CheckKey.DESCRIPTION_OVERUSED, description.overused.length > 0 ? CheckStatus.WARN : CheckStatus.PASS, { terms: description.overused }),
+    check(CheckKey.DESCRIPTION_CONTACTS, contacts > 0 ? CheckStatus.FAIL : CheckStatus.PASS, { ...description.contacts }),
+  );
+
+  return checks;
+}
+
+export function assessListing(item, { keywordTokens = [], popularTerms = [], description = null } = {}) {
   const checks = [
     ...analyzeTitle(item.name, { brand: item.brand, keywordTokens, popularTerms }),
     rangeCheck(CheckKey.IMAGES, item.imageCount, { pass: 5, warn: 3 }),
     check(CheckKey.VIDEO, item.hasVideo == null ? CheckStatus.UNKNOWN : item.hasVideo ? CheckStatus.PASS : CheckStatus.WARN),
-    rangeCheck(CheckKey.DESCRIPTION, item.descriptionLength, { pass: 300, warn: 100 }),
+    ...analyzeDescriptionChecks(description, { keywordTokens }),
     rangeCheck(CheckKey.ATTRIBUTES, item.attributes?.length ?? null, { pass: 5, warn: 2 }),
     check(CheckKey.VARIATIONS, item.variations == null ? CheckStatus.UNKNOWN : item.variations.length > 0 ? CheckStatus.PASS : CheckStatus.WARN, { count: item.variations?.length ?? 0 }),
     ratingCheck(item),

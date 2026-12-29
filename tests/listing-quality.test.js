@@ -42,7 +42,6 @@ describe('assessListing', () => {
       brand: 'Acme',
       imageCount: 9,
       hasVideo: true,
-      descriptionLength: null,
       attributes: null,
       variations: [{ name: 'Size', options: ['S', 'M'] }],
       rating: 4.9,

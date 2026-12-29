@@ -14,6 +14,7 @@ export const ProductFilter = Object.freeze({
   DISCOUNTED: 'discounted',
   FREE_SHIPPING: 'free-shipping',
   NEW: 'new',
+  DETAILED: 'detailed',
 });
 
 export const ProductSort = Object.freeze({
@@ -36,6 +37,7 @@ const FILTER_OPTIONS = Object.freeze([
   { value: ProductFilter.DISCOUNTED, label: 'Discounted' },
   { value: ProductFilter.FREE_SHIPPING, label: 'Free shipping' },
   { value: ProductFilter.NEW, label: 'Listed in 90 days' },
+  { value: ProductFilter.DETAILED, label: 'Details loaded' },
 ]);
 
 const SORT_OPTIONS = Object.freeze([
@@ -123,6 +125,7 @@ function filterRows(rows, query, context) {
     [ProductFilter.DISCOUNTED]: (row) => row.item.discountPercent > 0,
     [ProductFilter.FREE_SHIPPING]: (row) => row.item.freeShipping,
     [ProductFilter.NEW]: (row) => row.item.createdAt != null && listingAgeDays(row.item, context.now) <= NEW_LISTING_DAYS,
+    [ProductFilter.DETAILED]: (row) => row.item.detailedAt != null,
   }[query.filter] ?? (() => true);
 
   return rows.filter((row) => {

@@ -1,10 +1,22 @@
 import { keywordSnapshot, productSnapshot, shopSnapshot } from '../shared/analytics/snapshots.js';
-import { LISTING_PAGE_COUNTS, ListingKind, MessageType, PageWalkStopReason, REVIEW_PAGE_COUNTS, RouteKind, WalkTarget } from '../shared/constants.js';
-import { isSuccessfulPayload, parseJsonPayload, readResponseFrame } from '../shared/shopee/api-frames.js';
+import { detailLookupPath, selectDetailTargets } from '../shared/collection/detail-targets.js';
+import {
+  DETAIL_RUN_COUNTS,
+  LISTING_PAGE_COUNTS,
+  ListingKind,
+  LookupResult,
+  MessageType,
+  PageWalkStopReason,
+  REVIEW_PAGE_COUNTS,
+  RouteKind,
+  WalkTarget,
+} from '../shared/constants.js';
+import { isSuccessfulPayload, isVerificationPath, isVerificationReply, parseJsonPayload, readResponseFrame } from '../shared/shopee/api-frames.js';
 import { regionForHost } from '../shared/shopee/regions.js';
 import { parseShopeeRoute } from '../shared/shopee/route-parser.js';
 import { ApiClient } from './api-client.js';
-import { isExtensionContextValid } from './extension-context.js';
+import { DetailCollector } from './detail-collector.js';
+import { isExtensionContextValid, sendRuntimeMessage } from './extension-context.js';
 import { IngestQueue } from './ingest-queue.js';
 import { KeywordExplorer } from './keyword-explorer.js';
 import { NavigationWatcher } from './navigation-watcher.js';
@@ -18,8 +30,18 @@ const CHANGE_FLUSH_DELAY_MS = 400;
 const MAX_ITEMS_IN_STATE = 3000;
 const REFERENCE_LISTING_SIZE = 60;
 const HINT_LOOKUP_PATH = '/api/v4/search/search_hint';
+const CLAIM_TIMEOUT_MS = 5000;
+const WORKER_POLL_MS = 500;
+const WORKER_TASK_TIMEOUT_MS = 20_000;
+const MIN_WORKER_DWELL_MS = 2000;
+const MAX_WORKER_DWELL_MS = 3500;
+const NO_TASK = Object.freeze({ task: null });
 
 export function start({ bufferedFrames }) {
+  if (!isExtensionContextValid()) {
+    return;
+  }
+
   new ContentController().start(bufferedFrames);
 }
 
@@ -33,6 +55,7 @@ class ContentController {
   #recorder = new SnapshotRecorder();
   #revision = 0;
   #flushTimer = null;
+  #isDetailWorker = false;
 
   #walker = new PageWalker({
     countCaptures: (scope) => this.#session.captureCount(scope),
@@ -42,6 +65,13 @@ class ContentController {
 
   #explorer = new KeywordExplorer({
     lookup: (prefix) => this.#lookupHints(prefix),
+    onChange: () => this.#markChanged(),
+  });
+
+  #details = new DetailCollector({
+    lookup: (target) => this.#lookupDetails(target),
+    startBackground: (targets) => this.#startDetailWorker(targets),
+    cancelBackground: () => sendRuntimeMessage({ type: MessageType.CANCEL_DETAIL_WORKER }).catch(() => {}),
     onChange: () => this.#markChanged(),
   });
 
@@ -74,9 +104,33 @@ class ContentController {
 
         return false;
 
+      case MessageType.START_DETAIL_RUN:
+        sendResponse({ ok: this.#startDetailRun(message.count) });
+
+        return false;
+
+      case MessageType.STOP_DETAIL_RUN:
+        this.#details.stop();
+        sendResponse({ ok: true });
+
+        return false;
+
+      case MessageType.DETAIL_RESULT:
+        this.#applyDetailResult(message);
+        sendResponse({ ok: true });
+
+        return false;
+
+      case MessageType.DETAIL_WORKER_FINISHED:
+        this.#details.finishBackground(message.stopReason);
+        sendResponse({ ok: true });
+
+        return false;
+
       case MessageType.RESET_COLLECTION:
         this.#walker.stop(PageWalkStopReason.STOPPED);
         this.#explorer.stop();
+        this.#details.stop();
         this.#session.reset();
         this.#markChanged();
         sendResponse({ ok: true });
@@ -88,7 +142,28 @@ class ContentController {
     }
   };
 
-  start(bufferedFrames) {
+  async start(bufferedFrames) {
+    try {
+      this.#listen(bufferedFrames);
+    } catch (error) {
+      this.#dispose();
+
+      // A reload of the extension while this tab is starting leaves this copy without an extension to talk to.
+      if (isExtensionContextValid()) {
+        throw error;
+      }
+
+      return;
+    }
+
+    const claim = await this.#claimDetailTask();
+
+    if (claim.task) {
+      this.#runDetailWorkerTask(claim.task);
+    }
+  }
+
+  #listen(bufferedFrames) {
     this.#bridge.connect();
     this.#api.connect();
     bufferedFrames.forEach((detail) => this.#queue.push(detail));
@@ -105,6 +180,7 @@ class ContentController {
     this.#navigation.stop();
     this.#walker.stop(PageWalkStopReason.STOPPED);
     this.#explorer.stop();
+    this.#details.stop();
     this.#panelPorts.close();
     clearTimeout(this.#flushTimer);
   }
@@ -170,22 +246,101 @@ class ContentController {
     return null;
   }
 
-  async #lookupHints(prefix) {
-    const path = `${HINT_LOOKUP_PATH}?keyword=${encodeURIComponent(prefix)}&search_type=0&version=1`;
-    const reply = await this.#api.request(path);
-    const payload = reply.status === 200 ? parseJsonPayload(reply.text) : null;
+  #startDetailRun(count) {
+    const context = this.#resolveContext();
+    const targets = selectDetailTargets(context.items, normalizeCount(count, DETAIL_RUN_COUNTS));
 
-    if (!isSuccessfulPayload(payload)) {
-      return false;
+    return this.#details.start(targets);
+  }
+
+  async #lookupDetails(target) {
+    const path = detailLookupPath(target, -new Date().getTimezoneOffset());
+    const result = await this.#lookup(path);
+
+    if (result !== LookupResult.LOADED) {
+      return result;
     }
 
-    const frame = { request: { url: new URL(path, location.origin).href, method: 'GET', body: null }, text: reply.text };
+    return this.#session.item(target.itemKey)?.detailedAt != null ? LookupResult.LOADED : LookupResult.MISSING;
+  }
 
-    if (this.#session.ingestFrame(frame)) {
+  async #lookup(path) {
+    const reply = await this.#api.request(path);
+    const payload = parseJsonPayload(reply.text);
+
+    if (isVerificationReply(reply.status, payload)) {
+      return LookupResult.VERIFICATION;
+    }
+
+    if (reply.status !== 200 || !isSuccessfulPayload(payload)) {
+      return LookupResult.MISSING;
+    }
+
+    if (this.#session.ingestFrame({ request: { url: new URL(path, location.origin).href, method: 'GET', body: null }, text: reply.text })) {
       this.#markChanged();
     }
 
-    return true;
+    return LookupResult.LOADED;
+  }
+
+  async #startDetailWorker(targets) {
+    const response = await sendRuntimeMessage({ type: MessageType.BEGIN_DETAIL_WORKER, targets, host: location.host }).catch(() => null);
+
+    return Boolean(response?.ok);
+  }
+
+  #applyDetailResult({ item, shop, loaded }) {
+    if (this.#session.mergeExternal({ items: item ? [item] : [], shops: shop ? [shop] : [] })) {
+      this.#markChanged();
+    }
+
+    this.#details.applyBackgroundResult({ loaded });
+  }
+
+  async #claimDetailTask() {
+    const timeout = new Promise((resolve) => setTimeout(() => resolve(NO_TASK), CLAIM_TIMEOUT_MS));
+    const claim = sendRuntimeMessage({ type: MessageType.CLAIM_DETAIL_TASK }).catch(() => NO_TASK);
+
+    return (await Promise.race([claim, timeout])) ?? NO_TASK;
+  }
+
+  async #runDetailWorkerTask(task) {
+    this.#isDetailWorker = true;
+
+    const item = await this.#waitForDetails(task.itemKey);
+    const verification = isVerificationPath(location.pathname);
+
+    if (item && !verification) {
+      await wait(MIN_WORKER_DWELL_MS + Math.random() * (MAX_WORKER_DWELL_MS - MIN_WORKER_DWELL_MS));
+    }
+
+    await sendRuntimeMessage({
+      type: MessageType.FINISH_DETAIL_TASK,
+      item,
+      shop: item ? this.#session.shop(item.shopId) : null,
+      loaded: item !== null,
+      verification,
+    }).catch((error) => console.warn('[Shopee Analytics] Could not report product details.', error));
+  }
+
+  async #waitForDetails(itemKey) {
+    const deadline = Date.now() + WORKER_TASK_TIMEOUT_MS;
+
+    while (Date.now() < deadline && !isVerificationPath(location.pathname)) {
+      const item = this.#session.item(itemKey);
+
+      if (item?.detailedAt != null) {
+        return item;
+      }
+
+      await wait(WORKER_POLL_MS);
+    }
+
+    return null;
+  }
+
+  #lookupHints(prefix) {
+    return this.#lookup(`${HINT_LOOKUP_PATH}?keyword=${encodeURIComponent(prefix)}&search_type=0&version=1`);
   }
 
   #markChanged() {
@@ -205,7 +360,10 @@ class ContentController {
       return;
     }
 
-    this.#recorder.record(this.#currentSnapshot(this.#resolveContext()));
+    if (!this.#isDetailWorker) {
+      this.#recorder.record(this.#currentSnapshot(this.#resolveContext()));
+    }
+
     this.#panelPorts.broadcast({ type: MessageType.TAB_STATE_CHANGED, revision: this.#revision });
   }
 
@@ -322,8 +480,13 @@ class ContentController {
       collection: this.#session.stats(),
       walk: this.#walker.status(),
       explorer: this.#explorer.status(),
+      details: this.#details.status(),
     };
   }
+}
+
+function wait(milliseconds) {
+  return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
 function routeKeyOf(route) {

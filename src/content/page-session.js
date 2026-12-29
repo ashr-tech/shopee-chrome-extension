@@ -56,6 +56,20 @@ export class PageSession {
     return changed;
   }
 
+  mergeExternal({ items = [], shops = [] }) {
+    items.forEach((item) => this.#applyItem(item));
+    shops.forEach((shop) => this.#applyShop(shop));
+
+    const changed = items.length > 0 || shops.length > 0;
+
+    if (changed) {
+      this.#lastCaptureAt = Date.now();
+      this.#revision += 1;
+    }
+
+    return changed;
+  }
+
   listingFor(kind, keys) {
     let match = null;
 

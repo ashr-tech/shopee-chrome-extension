@@ -3,7 +3,15 @@
   // until the module graph is ready. Keep EVENT_NAME in sync with src/shared/constants.js.
   const EVENT_NAME = 'spa:api-response';
 
-  if (globalThis.__spaContentLoaded) {
+  const isExtensionContextValid = () => {
+    try {
+      return Boolean(chrome.runtime?.id);
+    } catch {
+      return false;
+    }
+  };
+
+  if (globalThis.__spaContentLoaded || !isExtensionContextValid()) {
     return;
   }
 
@@ -26,6 +34,9 @@
     })
     .catch((error) => {
       document.removeEventListener(EVENT_NAME, bufferFrame);
-      console.error('[Shopee Analytics] Failed to start the content script.', error);
+
+      if (isExtensionContextValid()) {
+        console.error('[Shopee Analytics] Failed to start the content script.', error);
+      }
     });
 })();

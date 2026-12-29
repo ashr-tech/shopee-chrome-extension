@@ -39,15 +39,25 @@ export function exportReportJson({ name, tabState, report }) {
     listing: listing
       ? { kind: listing.kind, key: listing.key, keyword: listing.keyword, sort: listing.sort, filtered: listing.filtered, totalCount: listing.totalCount }
       : null,
+    results: listing?.entries ?? [],
     product: tabState.product,
     shop: tabState.shop,
     market: report.market,
     keyword: keyword
-      ? { keyword: keyword.keyword, totalCount: keyword.totalCount, firstPage: keyword.firstPage, difficulty: keyword.difficulty, opportunity: keyword.opportunity, titleTerms: keyword.titleTerms }
+      ? {
+        keyword: keyword.keyword,
+        totalCount: keyword.totalCount,
+        firstPage: keyword.firstPage,
+        difficulty: keyword.difficulty,
+        opportunity: keyword.opportunity,
+        titleTerms: keyword.titleTerms,
+        adKeywords: keyword.adKeywords,
+      }
       : null,
     titleTerms: report.titleTerms,
     shops: report.shopRanking.rows,
     productQuality: report.product?.quality ?? null,
+    productDescription: report.product?.description ?? null,
     reviews: report.reviews,
     items: tabState.items,
     ratings: tabState.ratings,

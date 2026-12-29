@@ -35,6 +35,7 @@ const ADS_CEILING_PERCENT = 30;
 const MAX_RANK_MATCHES = 30;
 const WORD_LIMIT = 30;
 const PHRASE_LIMIT = 20;
+const AD_KEYWORD_LIMIT = 20;
 
 const DIFFICULTY_WEIGHTS = Object.freeze({
   [DifficultyFactor.REVIEWS]: 0.35,
@@ -48,7 +49,13 @@ export function listingRows(listing, items) {
   const itemsByKey = new Map(items.map((item) => [item.key, item]));
 
   return listing.entries
-    .map((entry) => ({ position: entry.position, ad: entry.ad, item: itemsByKey.get(entry.itemKey) }))
+    .map((entry) => ({
+      position: entry.position,
+      ad: entry.ad,
+      adKeyword: entry.adKeyword ?? null,
+      trafficSource: entry.trafficSource ?? null,
+      item: itemsByKey.get(entry.itemKey),
+    }))
     .filter((row) => row.item);
 }
 
@@ -115,7 +122,31 @@ export function buildKeywordReport({ listing, items }) {
   return {
     ...metrics,
     titleTerms: analyzeTitleTerms(uniqueItems(metrics.rows), { keyword: metrics.keyword, positionOf: (item) => positions.get(item.key) ?? null }),
+    adKeywords: adKeywordReport(metrics.rows),
   };
+}
+
+export function adKeywordReport(rows) {
+  const keywords = new Map();
+
+  for (const row of rows) {
+    if (!row.ad || !row.adKeyword) {
+      continue;
+    }
+
+    const key = row.adKeyword.toLowerCase();
+    const entry = keywords.get(key) ?? { keyword: row.adKeyword, ads: 0, shops: new Set(), bestPosition: row.position + 1 };
+
+    entry.ads += 1;
+    entry.shops.add(row.item.shopId);
+    entry.bestPosition = Math.min(entry.bestPosition, row.position + 1);
+    keywords.set(key, entry);
+  }
+
+  return [...keywords.values()]
+    .map((entry) => ({ keyword: entry.keyword, ads: entry.ads, shops: entry.shops.size, bestPosition: entry.bestPosition }))
+    .sort((left, right) => right.ads - left.ads || left.bestPosition - right.bestPosition)
+    .slice(0, AD_KEYWORD_LIMIT);
 }
 
 export function analyzeTitleTerms(items, { keyword = null, positionOf = null } = {}) {
